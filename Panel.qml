@@ -79,7 +79,7 @@ Panel {
     if (v === undefined && metric === "coolant.temp") v = st.sensors.coolant
     return v === undefined ? null : v
   }
-  readonly property bool critical: !!(st && st.critical)
+  readonly property bool critical: online && !!(st && st.critical)
 
   // Button models are only replaced when their contents change: each status poll
   // yields fresh arrays, and handing those to a Repeater would recreate every button
@@ -196,6 +196,19 @@ Panel {
     command: [root.ctl, "status", "--json"]
     stdout: StdioCollector { waitForEnd: true; onStreamFinished: root.parse(text) }
     onExited: function(code) { if (code !== 0) root.online = false }
+    onRunningChanged: if (running) statusWatchdog.restart(); else statusWatchdog.stop()
+  }
+
+  // A status call that hangs would leave the last sample on screen as if it were live
+  // and block every later poll, so it gets an overall deadline. `lumenctl status` only
+  // reads, so it is safe to kill.
+  Timer {
+    id: statusWatchdog
+    interval: 8000
+    onTriggered: {
+      root.online = false
+      statusProc.signal(9)
+    }
   }
 
   // Finds lumenctl in each of binDirs in turn.
@@ -233,6 +246,14 @@ Panel {
       onStreamFinished: if (text.trim() !== "") console.warn("lumen", text.trim())
     }
     onExited: statusProc.running = true
+    onRunningChanged: if (running) actionWatchdog.restart(); else actionWatchdog.stop()
+  }
+
+  // Likewise, a hung action would make every later button press do nothing.
+  Timer {
+    id: actionWatchdog
+    interval: 12000
+    onTriggered: actionProc.signal(9)
   }
 
   // The bar shows a live reading, so poll even while the panel is closed.

@@ -25,16 +25,16 @@ yay -S lumen-icue
 systemctl --user enable --now lumen-icued
 ```
 
-Or build it yourself into `~/.local/bin`. That needs the Rust toolchain (`sudo pacman -S rust`, or [rustup](https://rustup.rs)). Build the lumen release this widget is tested with, [v0.2.0](https://github.com/pxSean/lumen/tree/v0.2.0), pinned to its exact commit:
+Or build it yourself into `~/.local/bin`. That needs the Rust toolchain (`sudo pacman -S rust`, or [rustup](https://rustup.rs)). Build the lumen release this widget is tested with, [v0.2.1](https://github.com/pxSean/lumen/tree/v0.2.1), pinned to its exact commit:
 
 ```bash
 git clone https://github.com/pxSean/lumen.git lumen &&
 cd lumen &&
-git checkout --detach 173839ef0cdfb40ad4a63649ad7c969b0ee6308a &&
+git checkout --detach fc35d99c996541457a2e51d74c53060cc186e6ca &&
 ./install.sh
 ```
 
-The steps are joined with `&&` so that if the checkout of lumen v0.2.0 fails, nothing gets built. `install.sh` builds `lumen-icued`, `lumenctl` and `lumen-tui`, installs a udev rule (it asks for your password for that step), and starts `lumen-icued` as a systemd user service.
+The steps are joined with `&&` so that if the checkout of lumen v0.2.1 fails, nothing gets built. `install.sh` builds `lumen-icued`, `lumenctl` and `lumen-tui`, installs a udev rule (it asks for your password for that step), and starts `lumen-icued` as a systemd user service.
 
 The widget also works with lumen 0.1, which named the daemon `lumend` and the TUI `lumen`.
 
