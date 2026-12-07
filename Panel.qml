@@ -208,7 +208,14 @@ Panel {
     root.close()
   }
 
+  // Every way of opening the TUI (right click, the panel button, Enter in the panel) comes
+  // through here. lumen-tui talks to the daemon the same way lumenctl does, so it gets the
+  // same minimum-version check; anything else opens the install page instead.
   function openTui() {
+    if (!root.installed || !root.versionOk) {
+      openInstallPage()
+      return
+    }
     Quickshell.execDetached(["omarchy-launch-tui", "--app-id=TUI.float", root.tui])
     root.close()
   }
@@ -346,7 +353,7 @@ Panel {
     dimmed: !root.online
     tooltipText: root.barTooltip
     onPressed: function(b) {
-      if (b === Qt.RightButton) root.installed && !root.outdated ? root.openTui() : root.openInstallPage()
+      if (b === Qt.RightButton) root.openTui()
       else root.toggle()
     }
   }
@@ -550,7 +557,7 @@ Panel {
           horizontalPadding: Style.spacing.controlPaddingX
           verticalPadding: Style.spacing.controlPaddingY + Style.space(2)
           bordered: true
-          onClicked: root.installed && !root.outdated ? root.openTui() : root.openInstallPage()
+          onClicked: root.openTui()
         }
       }
     }
