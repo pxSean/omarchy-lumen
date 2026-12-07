@@ -36,7 +36,7 @@ git checkout --detach fc35d99c996541457a2e51d74c53060cc186e6ca &&
 
 The steps are joined with `&&` so that if the checkout of lumen v0.2.1 fails, nothing gets built. `install.sh` builds `lumen-icued`, `lumenctl` and `lumen-tui`, installs a udev rule (it asks for your password for that step), and starts `lumen-icued` as a systemd user service.
 
-The widget also works with lumen 0.1, which named the daemon `lumend` and the TUI `lumen`.
+The widget needs lumen 0.2.1 or newer. Older releases could fall back to a socket in `/tmp` and didn't check which user was on the other end, so the widget won't read status from them; it shows update instructions instead.
 
 ## Install
 

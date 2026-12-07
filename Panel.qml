@@ -18,14 +18,23 @@ Panel {
   // The shell's PATH may not include ~/.local/bin, so call the binaries directly.
   readonly property string home: Quickshell.env("HOME")
   // The lumen-icue AUR package installs to /usr/bin, lumen's install.sh to ~/.local/bin.
-  // lumen 0.1 named the daemon `lumend` and the TUI `lumen`; 0.2 renamed them.
   readonly property var binDirs: ["/usr/bin", home + "/.local/bin"]
   property int probeIndex: 0
   property string binDir: ""
-  property bool legacy: false
   readonly property string ctl: binDir + "/lumenctl"
-  readonly property string tui: binDir + (legacy ? "/lumen" : "/lumen-tui")
-  readonly property string daemon: legacy ? "lumend" : "lumen-icued"
+  readonly property string tui: binDir + "/lumen-tui"
+  readonly property string daemon: "lumen-icued"
+
+  // Releases before 0.2.1 could fall back to a socket in /tmp and didn't check who was on
+  // the other end, so another account on the machine could feed the panel false readings.
+  // lumenctl 0.2.1 refuses such sockets and checks the daemon's user, so the panel only
+  // talks to lumenctl 0.2.1 or newer.
+  readonly property var minVersion: [0, 2, 1]
+  readonly property string minVersionText: minVersion.join(".")
+  property string ctlVersion: ""
+  property bool versionOk: false
+  // True once lumenctl has reported a version older than minVersion (or none at all).
+  property bool outdated: false
 
   readonly property string lumenUrl: "https://github.com/pxSean/lumen"
 
@@ -159,6 +168,8 @@ Panel {
 
   readonly property string barTooltip: {
     if (!installed) return "Lumen: lumen is not installed. Click for install instructions"
+    if (outdated) return "Lumen: this widget needs lumen " + minVersionText + " or newer"
+      + (ctlVersion ? " (found " + ctlVersion + ")" : "") + ". Click for update instructions"
     if (!online) return "Lumen: " + daemon + " is not running. Start it with: systemctl --user start " + daemon
     return "Coolant " + deg(coolant, 1) + " · CPU " + deg(st.sensors.cpu) + " · GPU " + deg(st.sensors.gpu)
       + (critical ? " · CRITICAL: fans at 100%" : "")
@@ -175,8 +186,19 @@ Panel {
     }
   }
 
+  // True if `text` (lumenctl --version output, e.g. "lumenctl 0.2.1") is minVersion or newer.
+  function versionAtLeast(text) {
+    var m = /(\d+)\.(\d+)\.(\d+)/.exec(text)
+    if (!m) return false
+    for (var i = 0; i < 3; i++) {
+      var n = parseInt(m[i + 1], 10)
+      if (n !== minVersion[i]) return n > minVersion[i]
+    }
+    return true
+  }
+
   function run(args) {
-    if (actionProc.running) return
+    if (actionProc.running || !versionOk) return
     actionProc.command = [root.ctl].concat(args)
     actionProc.running = true
   }
@@ -220,7 +242,7 @@ Panel {
         root.binDir = root.binDirs[root.probeIndex]
         root.installed = true
         root.probeIndex = 0
-        tuiCheck.running = true
+        versionCheck.running = true
       } else if (root.probeIndex + 1 < root.binDirs.length) {
         root.probeIndex++
         Qt.callLater(function() { installCheck.running = true })
@@ -228,15 +250,30 @@ Panel {
         root.probeIndex = 0
         root.binDir = ""
         root.installed = false
+        root.versionOk = false
+        root.outdated = false
       }
     }
   }
 
-  // lumen 0.2 ships lumen-tui; without it, this is a lumen 0.1 install.
+  // Reads lumenctl's version; status is only read once it's minVersion or newer.
   Process {
-    id: tuiCheck
-    command: ["test", "-x", root.binDir + "/lumen-tui"]
-    onExited: function(code) { root.legacy = code !== 0 }
+    id: versionCheck
+    command: [root.ctl, "--version"]
+    stdout: StdioCollector {
+      waitForEnd: true
+      onStreamFinished: {
+        var t = text.trim()
+        var m = /\d+\.\d+\.\d+\S*/.exec(t)
+        root.ctlVersion = m ? m[0] : ""
+        root.versionOk = root.versionAtLeast(t)
+        root.outdated = !root.versionOk
+        if (!root.versionOk) {
+          root.online = false
+          root.st = null
+        }
+      }
+    }
   }
 
   Process {
@@ -245,7 +282,7 @@ Panel {
       waitForEnd: true
       onStreamFinished: if (text.trim() !== "") console.warn("lumen", text.trim())
     }
-    onExited: statusProc.running = true
+    onExited: if (root.versionOk) statusProc.running = true
     onRunningChanged: if (running) actionWatchdog.restart(); else actionWatchdog.stop()
   }
 
@@ -263,7 +300,7 @@ Panel {
     repeat: true
     triggeredOnStart: true
     onTriggered: {
-      if (root.binDir !== "" && !statusProc.running) statusProc.running = true
+      if (root.binDir !== "" && root.versionOk && !statusProc.running) statusProc.running = true
       if ((!root.online || root.binDir === "") && !installCheck.running) installCheck.running = true
     }
   }
@@ -309,7 +346,7 @@ Panel {
     dimmed: !root.online
     tooltipText: root.barTooltip
     onPressed: function(b) {
-      if (b === Qt.RightButton) root.installed ? root.openTui() : root.openInstallPage()
+      if (b === Qt.RightButton) root.installed && !root.outdated ? root.openTui() : root.openInstallPage()
       else root.toggle()
     }
   }
@@ -383,6 +420,7 @@ Panel {
             Text {
               textFormat: Text.PlainText
               text: !root.installed ? "LUMEN NOT INSTALLED"
+                : root.outdated ? "LUMEN UPDATE REQUIRED"
                 : !root.online ? root.daemon.toUpperCase() + " NOT RUNNING"
                 : root.critical ? "COOLANT CRITICAL · FANS 100%"
                 : (root.metricNames[root.metric] + " · " + root.st.profile + " profile").toUpperCase()
@@ -430,6 +468,10 @@ Panel {
           textFormat: Text.PlainText
           text: !root.installed
             ? "This widget is a front end for lumen, which controls Corsair iCUE LINK hardware. Install lumen first; the button below opens its instructions."
+            : root.outdated
+            ? "This widget needs lumen " + root.minVersionText + " or newer"
+              + (root.ctlVersion ? "; you have " + root.ctlVersion : "")
+              + ". Older releases don't check which user they're talking to. Update lumen, then restart its daemon:\nyay -Syu lumen-icue\nsystemctl --user restart lumen-icued"
             : "lumen is installed, but its daemon isn't answering. Start it with:\nsystemctl --user start " + root.daemon
           color: Qt.darker(root.bar.foreground, 1.3)
           font.family: root.bar.fontFamily
@@ -501,14 +543,14 @@ Panel {
         Button {
           width: parent.width
           iconText: "󰒓"
-          text: root.installed ? "Open Lumen" : "Install lumen"
+          text: !root.installed ? "Install lumen" : root.outdated ? "Update lumen" : "Open Lumen"
           fontSize: Style.font.bodySmall
           foreground: root.bar.foreground
           fontFamily: root.bar.fontFamily
           horizontalPadding: Style.spacing.controlPaddingX
           verticalPadding: Style.spacing.controlPaddingY + Style.space(2)
           bordered: true
-          onClicked: root.installed ? root.openTui() : root.openInstallPage()
+          onClicked: root.installed && !root.outdated ? root.openTui() : root.openInstallPage()
         }
       }
     }
