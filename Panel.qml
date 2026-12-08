@@ -478,7 +478,7 @@ Panel {
             : root.outdated
             ? "This widget needs lumen " + root.minVersionText + " or newer"
               + (root.ctlVersion ? "; you have " + root.ctlVersion : "")
-              + ". Older releases don't check which user they're talking to. Update lumen, then restart its daemon:\nyay -Syu lumen-icue\nsystemctl --user restart lumen-icued"
+              + ". Older releases don't check which user they're talking to. Update lumen with Omarchy's updater, then restart its daemon:\nomarchy update\nsystemctl --user restart lumen-icued\nIf you built lumen yourself, rebuild it from the latest release instead."
             : "lumen is installed, but its daemon isn't answering. Start it with:\nsystemctl --user start " + root.daemon
           color: Qt.darker(root.bar.foreground, 1.3)
           font.family: root.bar.fontFamily
